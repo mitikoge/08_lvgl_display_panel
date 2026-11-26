@@ -1,0 +1,17 @@
+idf_component_register(
+    SRCS
+        "mqtt_broker_core.c"
+        "mqtt_broker_service.c"
+    INCLUDE_DIRS
+        "include"
+    PRIV_INCLUDE_DIRS
+        "."
+    REQUIRES
+        esp_common
+    PRIV_REQUIRES
+        esp_event
+        esp_netif
+        esp_timer
+        esp_wifi
+        lwip
+        mongoose)

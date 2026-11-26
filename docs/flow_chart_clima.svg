@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1900" viewBox="0 0 1400 1900">
+  <defs>
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+      <path d="M0,0 L12,6 L0,12 Z" fill="#263238"/>
+    </marker>
+    <style>
+      .bg { fill: #f7f8fa; }
+      .box { fill: #ffffff; stroke: #263238; stroke-width: 3; }
+      .start { fill: #dcefe4; stroke: #176b3a; stroke-width: 4; }
+      .decision { fill: #fff4cc; stroke: #8a6500; stroke-width: 3; }
+      .action { fill: #e9f2fb; stroke: #24577a; stroke-width: 3; }
+      .safety { fill: #fde8e8; stroke: #a62828; stroke-width: 3; }
+      .line { fill: none; stroke: #263238; stroke-width: 3; marker-end: url(#arrow); }
+      .title { font: 700 38px Arial, sans-serif; fill: #172126; text-anchor: middle; }
+      .subtitle { font: 22px Arial, sans-serif; fill: #455a64; text-anchor: middle; }
+      .text { font: 600 24px Arial, sans-serif; fill: #172126; text-anchor: middle; }
+      .small { font: 20px Arial, sans-serif; fill: #172126; text-anchor: middle; }
+      .label { font: 700 20px Arial, sans-serif; fill: #7a2e00; }
+    </style>
+  </defs>
+
+  <rect class="bg" width="1400" height="1900"/>
+  <text class="title" x="700" y="55">FLOW CHART - CONTROLLO CLIMA CANALIZZATO</text>
+  <text class="subtitle" x="700" y="90">ESP32-P4 Touch - Bogliasco</text>
+
+  <rect class="start" x="510" y="125" width="380" height="75" rx="28"/>
+  <text class="text" x="700" y="172">INIZIO</text>
+
+  <rect class="box" x="430" y="245" width="540" height="95"/>
+  <text class="text" x="700" y="282">SETUP SISTEMA</text>
+  <text class="small" x="700" y="317">Display - WiFi - Sensori - RS485 - UI</text>
+
+  <rect class="action" x="430" y="390" width="540" height="90" rx="8"/>
+  <text class="text" x="700" y="425">LEGGI TEMPERATURE</text>
+  <text class="small" x="700" y="458">Camera - Sala - Open-space</text>
+
+  <polygon class="decision" points="700,525 920,625 700,725 480,625"/>
+  <text class="text" x="700" y="615">IMPIANTO</text>
+  <text class="text" x="700" y="646">ATTIVO?</text>
+
+  <rect class="safety" x="55" y="580" width="340" height="90" rx="8"/>
+  <text class="text" x="225" y="615">IMPIANTO OFF</text>
+  <text class="small" x="225" y="648">Chiudi tutte le serrande</text>
+
+  <rect class="action" x="470" y="770" width="460" height="80" rx="8"/>
+  <text class="text" x="700" y="818">CONTROLLA OGNI STANZA</text>
+
+  <polygon class="decision" points="700,895 900,980 700,1065 500,980"/>
+  <text class="text" x="700" y="971">STANZA IN</text>
+  <text class="text" x="700" y="1002">MANUALE?</text>
+
+  <rect class="box" x="80" y="935" width="330" height="90"/>
+  <text class="text" x="245" y="970">COMANDO UTENTE</text>
+  <text class="small" x="245" y="1003">APRI oppure CHIUDI</text>
+
+  <rect class="box" x="990" y="925" width="350" height="110"/>
+  <text class="text" x="1165" y="960">CONTROLLO AUTO</text>
+  <text class="small" x="1165" y="992">Estate: temperatura alta</text>
+  <text class="small" x="1165" y="1018">Inverno: temperatura bassa</text>
+
+  <polygon class="decision" points="700,1110 930,1200 700,1290 470,1200"/>
+  <text class="text" x="700" y="1191">STATO SERRANDA</text>
+  <text class="text" x="700" y="1222">CAMBIATO?</text>
+
+  <rect class="action" x="70" y="1155" width="330" height="90" rx="8"/>
+  <text class="text" x="235" y="1190">NESSUN COMANDO</text>
+  <text class="small" x="235" y="1223">Relè serranda OFF</text>
+
+  <rect class="action" x="1000" y="1145" width="340" height="110" rx="8"/>
+  <text class="text" x="1170" y="1180">COMANDO MOTORE</text>
+  <text class="small" x="1170" y="1212">APRI oppure CHIUDI</text>
+  <text class="small" x="1170" y="1238">per 7 secondi, poi OFF</text>
+
+  <polygon class="decision" points="700,1340 940,1435 700,1530 460,1435"/>
+  <text class="text" x="700" y="1426">ALMENO UNA</text>
+  <text class="text" x="700" y="1457">SERRANDA APERTA?</text>
+
+  <rect class="safety" x="70" y="1390" width="330" height="90" rx="8"/>
+  <text class="text" x="235" y="1425">R7 MACCHINA OFF</text>
+  <text class="small" x="235" y="1458">Consenso disattivato</text>
+
+  <rect class="start" x="1000" y="1380" width="340" height="110" rx="8"/>
+  <text class="text" x="1170" y="1418">R7 MACCHINA ON</text>
+  <text class="small" x="1170" y="1450">Comando temporizzato 5 s</text>
+  <text class="small" x="1170" y="1476">rinnovato dal display</text>
+
+  <rect class="box" x="440" y="1580" width="520" height="90"/>
+  <text class="text" x="700" y="1617">AGGIORNA DISPLAY E WEB</text>
+  <text class="small" x="700" y="1650">Stati - Temperature - Comandi</text>
+
+  <rect class="box" x="510" y="1720" width="380" height="75"/>
+  <text class="text" x="700" y="1767">RESET WATCHDOG</text>
+
+  <path class="line" d="M700 200 V245"/>
+  <path class="line" d="M700 340 V390"/>
+  <path class="line" d="M700 480 V525"/>
+
+  <path class="line" d="M480 625 H395"/>
+  <text class="label" x="418" y="605">NO</text>
+
+  <path class="line" d="M700 725 V770"/>
+  <text class="label" x="720" y="752">SI</text>
+
+  <path class="line" d="M700 850 V895"/>
+  <path class="line" d="M500 980 H410"/>
+  <text class="label" x="430" y="960">SI</text>
+  <path class="line" d="M900 980 H990"/>
+  <text class="label" x="940" y="960">NO</text>
+
+  <path class="line" d="M245 1025 V1080 H610 V1128"/>
+  <path class="line" d="M1165 1035 V1080 H790 V1128"/>
+
+  <path class="line" d="M470 1200 H400"/>
+  <text class="label" x="420" y="1180">NO</text>
+  <path class="line" d="M930 1200 H1000"/>
+  <text class="label" x="950" y="1180">SI</text>
+
+  <path class="line" d="M235 1245 V1305 H610 V1358"/>
+  <path class="line" d="M1170 1255 V1305 H790 V1358"/>
+
+  <path class="line" d="M460 1435 H400"/>
+  <text class="label" x="415" y="1415">NO</text>
+  <path class="line" d="M940 1435 H1000"/>
+  <text class="label" x="950" y="1415">SI</text>
+
+  <path class="line" d="M235 1480 V1545 H610 V1580"/>
+  <path class="line" d="M1170 1490 V1545 H790 V1580"/>
+  <path class="line" d="M700 1670 V1720"/>
+
+  <path class="line" d="M510 1758 H20 V435 H430"/>
+  <text class="label" x="45" y="415">RIPETI CICLO</text>
+
+  <path class="line" d="M225 670 H45 V1625 H440"/>
+</svg>

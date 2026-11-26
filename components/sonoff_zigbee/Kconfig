@@ -1,0 +1,20 @@
+menu "SONOFF Zigbee/TRV"
+
+    config SONOFF_ZIGBEE_SENSOR_TIMEOUT_SECONDS
+        int "Timeout sensore ambiente (secondi)"
+        range 10 86400
+        default 300
+        help
+            Il sensore viene indicato come non disponibile quando non vengono
+            ricevuti messaggi Zigbee entro questo intervallo.
+
+    config SONOFF_ZIGBEE_TRV_TIMEOUT_SECONDS
+        int "Timeout TRV (secondi)"
+        range 10 86400
+        default 600
+        help
+            La TRV viene indicata come offline quando non vengono ricevuti
+            messaggi Zigbee entro questo intervallo.
+
+endmenu
+

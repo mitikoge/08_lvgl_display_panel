@@ -1,0 +1,40 @@
+idf_component_register(
+    SRCS
+        main.c
+        climate.c
+        display_power.c
+        lg_bus.c
+        modbus_relay.c
+        rtc_time.c
+        shelly.c
+        storage.c
+        treimpianti_logo.c
+        trv_schedule.c
+        trv_schedule_transport.c
+        ui.c
+        wifi_web.c
+    INCLUDE_DIRS .
+    REQUIRES
+        esp_event
+        esp_driver_gpio
+        esp_driver_uart
+        esp_hw_support
+        esp_http_client
+        esp_http_server
+        esp_netif
+        esp_wifi
+        esp_driver_sdmmc
+        espressif__cjson
+        lvgl__lvgl
+        mqtt_broker_service
+        nvs_flash
+        sonoff_zigbee
+        waveshare__esp32_p4_wifi6_touch_lcd_7b)
+
+idf_component_get_property(LVGL_LIB lvgl__lvgl COMPONENT_LIB)
+target_compile_options(
+    ${LVGL_LIB} 
+    PRIVATE
+        -DLV_LVGL_H_INCLUDE_SIMPLE
+        -Wno-error=attributes
+)

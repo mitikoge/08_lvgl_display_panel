@@ -1,0 +1,20 @@
+{
+  "idf.currentSetup": "/Users/mauro/esp/esp-idf",
+  "idf.flashType": "UART",
+  "idf.buildPath": "${workspaceFolder}/build_esp32p4",
+  "C_Cpp.default.compileCommands": "${workspaceFolder}/build_esp32p4/compile_commands.json",
+  "clangd.path": "/Users/mauro/.espressif/tools/esp-clangd/esp-21.1.3_20260408/esp-clangd/bin/clangd",
+  "clangd.arguments": [
+    "--background-index",
+    "--query-driver=**",
+    "--compile-commands-dir=${workspaceFolder}/build_esp32p4"
+  ],
+  "idf.port": "/dev/tty.usbmodem101",
+  "idf.openOcdConfigs": [
+    "board/esp32p4-builtin.cfg"
+  ],
+  "idf.customExtraVars": {
+    "OPENOCD_USB_ADAPTER_LOCATION": "3-1.1",
+    "IDF_TARGET": "esp32p4"
+  }
+}

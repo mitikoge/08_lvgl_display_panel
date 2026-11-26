@@ -1,0 +1,16 @@
+# Build outputs
+build/
+build_*/
+
+# ESP-IDF managed components (restored via idf_component.yml / dependencies.lock)
+managed_components/
+
+# ESP-IDF sdkconfig backups
+sdkconfig.old
+
+# macOS
+.DS_Store
+**/.DS_Store
+
+# clangd cache
+.cache/
