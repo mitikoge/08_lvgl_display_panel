@@ -47,3 +47,5 @@ esp_err_t trv_schedule_convert_day_to_transitions(
     size_t *transition_count);
 
 bool trv_schedule_day_is_valid(const trv_schedule_day_t *day);
+bool trv_schedule_is_auto(size_t zone_index);
+esp_err_t trv_schedule_set_auto_enabled(size_t zone_index, bool enabled);

@@ -14,3 +14,4 @@ sdkconfig.old
 
 # clangd cache
 .cache/
+

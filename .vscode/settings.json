@@ -9,7 +9,7 @@
     "--query-driver=**",
     "--compile-commands-dir=${workspaceFolder}/build_esp32p4"
   ],
-  "idf.port": "/dev/tty.usbmodem101",
+  "idf.port": "/dev/tty.usbmodem5B901848761",
   "idf.openOcdConfigs": [
     "board/esp32p4-builtin.cfg"
   ],

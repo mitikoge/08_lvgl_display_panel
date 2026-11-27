@@ -15,6 +15,7 @@ idf_component_register(
         wifi_web.c
     INCLUDE_DIRS .
     REQUIRES
+        app_update
         esp_event
         esp_driver_gpio
         esp_driver_uart

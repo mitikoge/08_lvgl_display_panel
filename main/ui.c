@@ -627,8 +627,7 @@ void ui_refresh(void)
                 style_button(controls[control], 0xD9DDE2, 0x777777);
             }
         }
-        bool schedule_auto = have_state && state.trv_system_mode_valid &&
-                             state.trv_system_mode == SONOFF_TRV_SYSTEM_MODE_AUTO;
+        bool schedule_auto = trv_schedule_is_auto(i);
         update_trv_schedule_button_style(view, schedule_auto);
     }
 
@@ -1683,7 +1682,13 @@ static void trv_schedule_zone_event_cb(lv_event_t *e)
     const trv_schedule_zone_action_t *action = lv_event_get_user_data(e);
     if (action != NULL && action->zone_index < TRV_SCHEDULE_ZONE_COUNT) {
         trv_schedule_zone_index = action->zone_index;
-        trv_schedule_day_index = 0;
+        struct tm local_time;
+        if (rtc_time_is_valid() && rtc_time_get_local(&local_time)) {
+            trv_schedule_day_index =
+                local_time.tm_wday == 0 ? 6 : (size_t)(local_time.tm_wday - 1);
+        } else {
+            trv_schedule_day_index = 0;
+        }
         trv_schedule_page_open = true;
         show_trv_schedule_page();
     }

@@ -17,6 +17,7 @@
 #include "sonoff_zigbee.h"
 #include "storage.h"
 #include "trv_schedule.h"
+#include "trv_schedule_transport.h"
 #include "ui.h"
 #include "wifi_web.h"
 
@@ -203,6 +204,7 @@ void app_main(void)
          * 4. Aggiorna display e gestione spegnimento retroilluminazione.
          */
         update_climate_temperatures_from_zigbee();
+        trv_schedule_update();
         climate_update_control();
         modbus_relay_update_from_climate();
         lg_bus_update_from_climate();

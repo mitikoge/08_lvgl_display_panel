@@ -26,6 +26,7 @@ typedef struct {
 
 static const char *TAG = "trv_schedule";
 static trv_schedule_day_t s_schedules[TRV_SCHEDULE_ZONE_COUNT][TRV_SCHEDULE_DAY_COUNT];
+static bool s_auto_enabled[TRV_SCHEDULE_ZONE_COUNT];
 
 static void trv_schedule_make_default_day(trv_schedule_day_t *day)
 {
@@ -125,7 +126,37 @@ void trv_schedule_init(void)
         ESP_LOGI(TAG, "Zona %u: programma caricato (%u giorni separati%s)",
                  (unsigned)(zone + 1), loaded_days,
                  legacy_valid ? ", base NVS precedente" : "");
+
+        char auto_key[16];
+        snprintf(auto_key, sizeof(auto_key), "trv_auto_%u", (unsigned)zone);
+        int32_t auto_val = 0;
+        s_auto_enabled[zone] = storage_load_i32(auto_key, &auto_val) && auto_val != 0;
     }
+}
+
+bool trv_schedule_is_auto(size_t zone_index)
+{
+    if (zone_index >= TRV_SCHEDULE_ZONE_COUNT) {
+        return false;
+    }
+    return s_auto_enabled[zone_index];
+}
+
+esp_err_t trv_schedule_set_auto_enabled(size_t zone_index, bool enabled)
+{
+    if (zone_index >= TRV_SCHEDULE_ZONE_COUNT) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    s_auto_enabled[zone_index] = enabled;
+    char auto_key[16];
+    snprintf(auto_key, sizeof(auto_key), "trv_auto_%u", (unsigned)zone_index);
+    if (!storage_save_i32(auto_key, enabled ? 1 : 0)) {
+        ESP_LOGE(TAG, "Zona %u: salvataggio stato AUTO fallito", (unsigned)(zone_index + 1));
+        return ESP_FAIL;
+    }
+    ESP_LOGI(TAG, "Zona %u: cronotermostato %s",
+             (unsigned)(zone_index + 1), enabled ? "AUTO" : "MANUALE");
+    return ESP_OK;
 }
 
 esp_err_t trv_schedule_get_day(size_t zone_index, size_t day_index,

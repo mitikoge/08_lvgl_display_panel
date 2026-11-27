@@ -22,3 +22,9 @@ esp_err_t trv_schedule_set_manual(size_t zone_index);
 /** Read the last SystemMode received from the TRV. */
 esp_err_t trv_schedule_get_mode(size_t zone_index, trv_schedule_mode_t *mode,
                                 bool *known, bool *online);
+
+/**
+ * Evaluate the local RTC time against each zone's schedule and apply the
+ * active band setpoint to TRVs that are online and in AUTO mode.
+ */
+void trv_schedule_update(void);

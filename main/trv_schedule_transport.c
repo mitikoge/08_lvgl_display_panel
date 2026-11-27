@@ -1,9 +1,11 @@
 #include "trv_schedule_transport.h"
 
 #include <stdint.h>
+#include <time.h>
 
 #include "esp_log.h"
 
+#include "rtc_time.h"
 #include "sonoff_zigbee.h"
 #include "trv_schedule.h"
 
@@ -66,20 +68,63 @@ esp_err_t trv_schedule_save_day(size_t zone_index, size_t day_index)
     return ESP_OK;
 }
 
+typedef struct {
+    bool has_applied;
+    size_t applied_day_index;
+    uint16_t applied_start_minute;
+    int16_t applied_temp_half_degrees;
+} trv_schedule_zone_runtime_t;
+
+static trv_schedule_zone_runtime_t s_zone_runtime[TRV_SCHEDULE_ZONE_COUNT];
+
 esp_err_t trv_schedule_set_auto(size_t zone_index)
 {
-    return sonoff_zigbee_set_trv_system_mode(zone_index, SONOFF_TRV_SYSTEM_MODE_AUTO);
+    if (zone_index >= TRV_SCHEDULE_ZONE_COUNT) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    esp_err_t err = trv_schedule_set_auto_enabled(zone_index, true);
+    if (err != ESP_OK) {
+        return err;
+    }
+    s_zone_runtime[zone_index].has_applied = false;
+    /* Mantiene la TRV in HEAT/MANUAL (SystemMode=4) per evitare che
+     * la scrittura del setpoint 0201/0012 faccia uscire la valvola da AUTO
+     * o che il suo orologio interno sovrascriva le fasce del pannello. */
+    sonoff_zigbee_zone_state_t state;
+    if (sonoff_zigbee_get_zone_state(zone_index, &state) == ESP_OK &&
+        state.trv_ieee_address != 0 &&
+        (!state.trv_system_mode_valid ||
+         state.trv_system_mode != SONOFF_TRV_SYSTEM_MODE_MANUAL)) {
+        (void)sonoff_zigbee_set_trv_system_mode(zone_index, SONOFF_TRV_SYSTEM_MODE_MANUAL);
+    }
+    return ESP_OK;
 }
 
 esp_err_t trv_schedule_set_manual(size_t zone_index)
 {
-    return sonoff_zigbee_set_trv_system_mode(zone_index, SONOFF_TRV_SYSTEM_MODE_MANUAL);
+    if (zone_index >= TRV_SCHEDULE_ZONE_COUNT) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    esp_err_t err = trv_schedule_set_auto_enabled(zone_index, false);
+    if (err != ESP_OK) {
+        return err;
+    }
+    s_zone_runtime[zone_index].has_applied = false;
+    sonoff_zigbee_zone_state_t state;
+    if (sonoff_zigbee_get_zone_state(zone_index, &state) == ESP_OK &&
+        state.trv_ieee_address != 0 &&
+        (!state.trv_system_mode_valid ||
+         state.trv_system_mode != SONOFF_TRV_SYSTEM_MODE_MANUAL)) {
+        (void)sonoff_zigbee_set_trv_system_mode(zone_index, SONOFF_TRV_SYSTEM_MODE_MANUAL);
+    }
+    return ESP_OK;
 }
 
 esp_err_t trv_schedule_get_mode(size_t zone_index, trv_schedule_mode_t *mode,
                                 bool *known, bool *online)
 {
-    if (mode == NULL || known == NULL || online == NULL) {
+    if (zone_index >= TRV_SCHEDULE_ZONE_COUNT ||
+        mode == NULL || known == NULL || online == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
     sonoff_zigbee_zone_state_t state;
@@ -87,16 +132,84 @@ esp_err_t trv_schedule_get_mode(size_t zone_index, trv_schedule_mode_t *mode,
     if (err != ESP_OK) {
         return err;
     }
-    /*
-     * La TRV a batteria puo non essere ancora marcata online subito dopo
-     * l'apertura della pagina, anche se ZbInfo ha gia risolto il suo short
-     * address e il comando MQTT e quindi inviabile. Non bloccare i controlli
-     * in attesa di una nuova telemetria Zigbee.
-     */
     *online = state.mqtt_connected && state.trv_ieee_address != 0 &&
               state.trv_address_valid;
-    *known = state.trv_system_mode_valid;
-    *mode = state.trv_system_mode == SONOFF_TRV_SYSTEM_MODE_AUTO
+    *known = true;
+    *mode = trv_schedule_is_auto(zone_index)
         ? TRV_SCHEDULE_MODE_AUTO : TRV_SCHEDULE_MODE_MANUAL;
     return ESP_OK;
+}
+
+void trv_schedule_update(void)
+{
+    struct tm local_time;
+    if (!rtc_time_is_valid() || !rtc_time_get_local(&local_time)) {
+        return;
+    }
+
+    size_t day_index = local_time.tm_wday == 0
+        ? 6 : (size_t)(local_time.tm_wday - 1);
+    uint16_t minute_of_day = (uint16_t)(local_time.tm_hour * 60 + local_time.tm_min);
+
+    for (size_t zone_index = 0; zone_index < TRV_SCHEDULE_ZONE_COUNT; zone_index++) {
+        trv_schedule_zone_runtime_t *rt = &s_zone_runtime[zone_index];
+        sonoff_zigbee_zone_state_t state;
+        bool trv_off = sonoff_zigbee_get_zone_state(zone_index, &state) == ESP_OK &&
+                       (state.trv_system_mode_valid
+                            ? state.trv_system_mode == SONOFF_TRV_SYSTEM_MODE_OFF
+                            : state.trv_power_valid && !state.trv_power);
+        if (!trv_schedule_is_auto(zone_index) ||
+            !state.mqtt_connected || state.trv_ieee_address == 0 ||
+            !state.trv_address_valid || !state.trv_online || trv_off) {
+            rt->has_applied = false;
+            continue;
+        }
+
+        trv_schedule_day_t day;
+        if (trv_schedule_get_day(zone_index, day_index, &day) != ESP_OK) {
+            rt->has_applied = false;
+            continue;
+        }
+
+        const trv_schedule_band_t *active_band = NULL;
+        for (size_t i = 0; i < day.count; i++) {
+            const trv_schedule_band_t *band = &day.bands[i];
+            if (band->start_minute <= minute_of_day &&
+                minute_of_day < band->end_minute) {
+                active_band = band;
+                break;
+            }
+        }
+        if (active_band == NULL) {
+            rt->has_applied = false;
+            continue;
+        }
+
+        if (rt->has_applied &&
+            rt->applied_day_index == day_index &&
+            rt->applied_start_minute == active_band->start_minute &&
+            rt->applied_temp_half_degrees == active_band->temperature_half_degrees) {
+            continue;
+        }
+
+        float target_c = active_band->temperature_half_degrees * 0.5f;
+        esp_err_t err = sonoff_zigbee_set_trv_setpoint(zone_index, target_c);
+        if (err == ESP_OK) {
+            rt->has_applied = true;
+            rt->applied_day_index = day_index;
+            rt->applied_start_minute = active_band->start_minute;
+            rt->applied_temp_half_degrees = active_band->temperature_half_degrees;
+            ESP_LOGI(TAG,
+                     "Zona %u: fascia %02u:%02u-%02u:%02u -> setpoint %.1f C inviato",
+                     (unsigned)(zone_index + 1),
+                     (unsigned)(active_band->start_minute / 60),
+                     (unsigned)(active_band->start_minute % 60),
+                     (unsigned)(active_band->end_minute / 60),
+                     (unsigned)(active_band->end_minute % 60),
+                     (double)target_c);
+        } else {
+            ESP_LOGW(TAG, "Zona %u: invio setpoint fascia fallito: %s",
+                     (unsigned)(zone_index + 1), esp_err_to_name(err));
+        }
+    }
 }

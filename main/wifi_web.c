@@ -6,11 +6,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "esp_app_desc.h"
 #include "esp_event.h"
 #include "esp_http_client.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_ota_ops.h"
+#include "esp_system.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -21,6 +24,7 @@
 #include "shelly.h"
 #include "sonoff_zigbee.h"
 #include "storage.h"
+#include "trv_schedule.h"
 #include "ui.h"
 
 static const char *TAG = "wifi_web";
@@ -176,7 +180,7 @@ static void web_send_head(httpd_req_t *req, const char *title, const char *activ
                              "*{box-sizing:border-box}body{font-family:Arial,sans-serif;margin:0;background:#f3f4f6;color:#171717}"
                              "header{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid #d5d7db;padding:12px}"
                              ".brand{display:block;max-width:620px;margin:0 auto 10px;font-size:22px;font-weight:700}"
-                             "nav{max-width:620px;margin:auto;display:grid;grid-template-columns:repeat(4,1fr);gap:7px}"
+                             "nav{max-width:620px;margin:auto;display:grid;grid-template-columns:repeat(5,1fr);gap:6px}"
                              "nav a{padding:12px 4px;text-align:center;text-decoration:none;color:#222;border:1px solid #c8cbd0;border-radius:6px;font-size:14px;font-weight:700}"
                              "nav a.active{background:#455a64;color:#fff;border-color:#455a64}"
                              "main{max-width:620px;margin:auto;padding:12px}h1{font-size:24px;margin:8px 0 12px}h2{font-size:20px;margin:0 0 10px}"
@@ -191,11 +195,12 @@ static void web_send_head(httpd_req_t *req, const char *title, const char *activ
                              "</style></head><body><header><span class='brand'>Canalizzato Bogliasco</span><nav>");
 
     snprintf(api_body, sizeof(api_body),
-             "<a href='/' class='%s'>CLIMA</a><a href='/termostatiche' class='%s'>TERMOSTATICHE</a><a href='/tapparelle' class='%s'>TAPPARELLE</a><a href='/luci' class='%s'>LUCI</a>",
+             "<a href='/' class='%s'>CLIMA</a><a href='/termostatiche' class='%s'>TERMOSTATICHE</a><a href='/tapparelle' class='%s'>TAPPARELLE</a><a href='/luci' class='%s'>LUCI</a><a href='/ota' class='%s'>OTA</a>",
              strcmp(active, "clima") == 0 ? "active" : "",
              strcmp(active, "termostatiche") == 0 ? "active" : "",
              strcmp(active, "tapparelle") == 0 ? "active" : "",
-             strcmp(active, "luci") == 0 ? "active" : "");
+             strcmp(active, "luci") == 0 ? "active" : "",
+             strcmp(active, "ota") == 0 ? "active" : "");
     httpd_resp_sendstr_chunk(req, api_body);
     httpd_resp_sendstr_chunk(req, "</nav></header>");
 }
@@ -310,6 +315,12 @@ static esp_err_t api_trv_status_get_handler(httpd_req_t *req)
             ? state.trv_system_mode != SONOFF_TRV_SYSTEM_MODE_OFF
             : state.trv_power_valid && state.trv_power);
 
+        int reported_mode = -1;
+        if (have_state && state.trv_system_mode_valid) {
+            reported_mode = (on && trv_schedule_is_auto(i))
+                ? (int)SONOFF_TRV_SYSTEM_MODE_AUTO
+                : (int)state.trv_system_mode;
+        }
         api_append(&len,
                         "%s{\"name\":\"%s\",\"configured\":%s,\"online\":%s,"
                         "\"temperatureValid\":%s,\"temperature\":%.1f,"
@@ -321,8 +332,7 @@ static esp_err_t api_trv_status_get_handler(httpd_req_t *req)
                         temperature_valid ? "true" : "false", (double)temperature,
                         have_state && state.trv_setpoint_valid ? "true" : "false",
                         (double)state.trv_setpoint_c,
-                        have_state && state.trv_system_mode_valid
-                            ? (int)state.trv_system_mode : -1,
+                        reported_mode,
                         power_known ? "true" : "false",
                         on ? "true" : "false");
     }
@@ -580,6 +590,135 @@ static esp_err_t api_control_get_handler(httpd_req_t *req)
     return api_status_get_handler(req);
 }
 
+static void ota_restart_task(void *arg)
+{
+    (void)arg;
+    vTaskDelay(pdMS_TO_TICKS(800));
+    esp_restart();
+}
+
+static esp_err_t ota_get_handler(httpd_req_t *req)
+{
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    const esp_app_desc_t *app = esp_app_get_description();
+
+    web_send_head(req, "Aggiornamento OTA", "ota");
+    snprintf(api_body, sizeof(api_body),
+             "<main><h1>Aggiornamento OTA</h1>"
+             "<section class='card'><h2>Firmware attuale</h2>"
+             "<div class='row'><span>Versione</span><span class='value'>%s</span></div>"
+             "<div class='row'><span>Compilazione</span><span class='value'>%s %s</span></div>"
+             "<div class='row'><span>Partizione</span><span class='value'>%s</span></div>"
+             "</section>"
+             "<section class='card'><h2>Carica nuovo file .bin</h2>"
+             "<input id='f' type='file' accept='.bin' style='width:100%%;margin:8px 0 12px'>"
+             "<button id='btn' class='blue' style='width:100%%' onclick='upload()'>CARICA FIRMWARE</button>"
+             "<div class='row' style='margin-top:12px'><span>Stato</span><span id='st' class='value'>In attesa</span></div>"
+             "<progress id='pg' value='0' max='100' style='width:100%%;height:18px'></progress>"
+             "</section></main><script>"
+             "function upload(){"
+             "const file=f.files[0];if(!file){st.textContent='Seleziona un file .bin';return}"
+             "btn.disabled=true;pg.value=0;st.textContent='Caricamento 0%%';"
+             "const x=new XMLHttpRequest();x.open('POST','/api/ota',true);"
+             "x.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded*100/e.total);pg.value=p;st.textContent='Caricamento '+p+'%%'}};"
+             "x.onload=()=>{try{const r=JSON.parse(x.responseText);if(x.status===200&&r.ok){pg.value=100;st.textContent='Completato! Riavvio in corso...';setTimeout(()=>location.reload(),6000)}else{st.textContent='Errore: '+(r.error||x.status);btn.disabled=false}}catch(e){st.textContent='Errore risposta';btn.disabled=false}};"
+             "x.onerror=()=>{st.textContent='Errore di rete';btn.disabled=false};"
+             "x.send(file)}"
+             "</script></body></html>",
+             app != NULL ? app->version : "--",
+             app != NULL ? app->date : "--",
+             app != NULL ? app->time : "--",
+             running != NULL ? running->label : "--");
+    httpd_resp_sendstr_chunk(req, api_body);
+    return httpd_resp_sendstr_chunk(req, NULL);
+}
+
+static esp_err_t api_ota_post_handler(httpd_req_t *req)
+{
+    const esp_partition_t *update_partition = esp_ota_get_next_update_partition(NULL);
+    if (update_partition == NULL) {
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"Partizione OTA assente\"}");
+    }
+    if (req->content_len <= 0 || (size_t)req->content_len > update_partition->size) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"Dimensione file non valida\"}");
+    }
+
+    char *buf = malloc(4096);
+    if (buf == NULL) {
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"Memoria insufficiente\"}");
+    }
+
+    esp_ota_handle_t ota_handle = 0;
+    esp_err_t err = esp_ota_begin(update_partition, (size_t)req->content_len, &ota_handle);
+    if (err != ESP_OK) {
+        free(buf);
+        snprintf(api_body, sizeof(api_body),
+                 "{\"ok\":false,\"error\":\"ota_begin %s\"}", esp_err_to_name(err));
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, api_body);
+    }
+
+    int remaining = req->content_len;
+    while (remaining > 0) {
+        int to_read = remaining > 4096 ? 4096 : remaining;
+        int received = httpd_req_recv(req, buf, to_read);
+        if (received == HTTPD_SOCK_ERR_TIMEOUT) {
+            continue;
+        }
+        if (received <= 0) {
+            esp_ota_abort(ota_handle);
+            free(buf);
+            httpd_resp_set_status(req, "400 Bad Request");
+            httpd_resp_set_type(req, "application/json");
+            return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"Ricezione interrotta\"}");
+        }
+        err = esp_ota_write(ota_handle, buf, (size_t)received);
+        if (err != ESP_OK) {
+            esp_ota_abort(ota_handle);
+            free(buf);
+            snprintf(api_body, sizeof(api_body),
+                     "{\"ok\":false,\"error\":\"ota_write %s\"}", esp_err_to_name(err));
+            httpd_resp_set_status(req, "500 Internal Server Error");
+            httpd_resp_set_type(req, "application/json");
+            return httpd_resp_sendstr(req, api_body);
+        }
+        remaining -= received;
+    }
+    free(buf);
+
+    err = esp_ota_end(ota_handle);
+    if (err != ESP_OK) {
+        snprintf(api_body, sizeof(api_body),
+                 "{\"ok\":false,\"error\":\"ota_end %s\"}", esp_err_to_name(err));
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, api_body);
+    }
+
+    err = esp_ota_set_boot_partition(update_partition);
+    if (err != ESP_OK) {
+        snprintf(api_body, sizeof(api_body),
+                 "{\"ok\":false,\"error\":\"set_boot %s\"}", esp_err_to_name(err));
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, api_body);
+    }
+
+    ESP_LOGI(TAG, "OTA completato su %s, riavvio programmato", update_partition->label);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_sendstr(req, "{\"ok\":true}");
+    xTaskCreate(ota_restart_task, "ota_restart", 2048, NULL, 5, NULL);
+    return ESP_OK;
+}
+
 static void start_webserver(void)
 {
     if (server != NULL) {
@@ -589,8 +728,10 @@ static void start_webserver(void)
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
-    config.max_uri_handlers = 12;
+    config.max_uri_handlers = 16;
     config.max_open_sockets = 4;
+    config.stack_size = 8192;
+    config.recv_wait_timeout = 15;
     config.lru_purge_enable = true;
 
     if (httpd_start(&server, &config) != ESP_OK) {
@@ -669,6 +810,20 @@ static void start_webserver(void)
         .handler = api_trv_control_get_handler,
     };
     httpd_register_uri_handler(server, &api_trv_control);
+
+    httpd_uri_t ota_page = {
+        .uri = "/ota",
+        .method = HTTP_GET,
+        .handler = ota_get_handler,
+    };
+    httpd_register_uri_handler(server, &ota_page);
+
+    httpd_uri_t api_ota = {
+        .uri = "/api/ota",
+        .method = HTTP_POST,
+        .handler = api_ota_post_handler,
+    };
+    httpd_register_uri_handler(server, &api_ota);
 
     status.web_active = true;
     ESP_LOGI(TAG, "Webserver ready");
